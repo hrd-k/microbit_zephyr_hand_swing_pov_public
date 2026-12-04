@@ -1,0 +1,507 @@
+cmake_minimum_required(VERSION 3.20.0)
+
+set(M6_PRODUCT_RUNTIME "LEGACY9" CACHE STRING
+  "Root product runtime: LEGACY9 or VRES13_PROD_B3")
+set_property(CACHE M6_PRODUCT_RUNTIME PROPERTY STRINGS LEGACY9 VRES13_PROD_B3)
+if(NOT M6_PRODUCT_RUNTIME STREQUAL "LEGACY9" AND
+   NOT M6_PRODUCT_RUNTIME STREQUAL "VRES13_PROD_B3")
+  message(FATAL_ERROR
+    "M6_PRODUCT_RUNTIME=${M6_PRODUCT_RUNTIME} is invalid; choose LEGACY9 or VRES13_PROD_B3")
+endif()
+
+# Keep the RNG dependency exclusive to the VRES13 product composition.
+if(M6_PRODUCT_RUNTIME STREQUAL "VRES13_PROD_B3")
+  set(CONF_FILE "prj.conf;conf/vres13_rng64.conf")
+endif()
+if(M6_VRES13_WEB2 OR M6_VRES13_WEB3)
+  list(APPEND CONF_FILE "conf/web2_uart_irq.conf")
+endif()
+if(M6_VRES13_WEB3)
+  list(APPEND CONF_FILE "conf/web3_stack.conf")
+endif()
+if(M6_VRES13_WEB5_PERSISTENCE)
+  list(APPEND CONF_FILE "conf/web5_persistence.conf")
+endif()
+
+find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+project(microbit_zephyr_hand_swing_pov)
+
+option(M6DYN0_TEST "Enable the M6-DYN0 automatic H/HEART swap test" OFF)
+option(M6CGGAP_DIAG "Enable M6-ANIM1 CG-GAP-b H-gap diagnostics" OFF)
+option(M6CGGAP_OFFSET_CAL
+  "Enable M6-ANIM1 CG-GAP-b independent LED-offset calibration" OFF)
+option(M6CGGAP_SHADOW
+  "Enable M6-ANIM1 CG-GAP-b shadow motion classifier" OFF)
+option(M6CGGAP_RT_CONTROL_REPORT
+  "Enable quiescent stop reporting for the M6-ANIM1 CG-GAP RT control" OFF)
+option(M6CGGAP_RT_QUIET_CHECKPOINTS
+  "Suppress startup release checkpoints for the M6-ANIM1 CG-GAP RT experiment" OFF)
+option(M6ANIM1_ASPECT_TEST
+  "Allow approved M6-ANIM1 RELEASE aspect-test pitch values" OFF)
+option(M6_VRES13_PUB_H3C_P4_STATE_ONLY
+  "Enable logical-only QEB publication; physical ACTIVE output remains disabled" OFF)
+if(M6_VRES13_PUB_H3C_P4_STATE_ONLY AND
+   NOT M6_PRODUCT_RUNTIME STREQUAL "VRES13_PROD_B3")
+  message(FATAL_ERROR
+    "M6_VRES13_PUB_H3C_P4_STATE_ONLY=ON is permitted only for VRES13_PROD_B3")
+endif()
+option(M6_VRES13_PUB_H3C_P5_STATIC_ACTIVE
+  "Enable fixed VRES13 static ACTIVE publication and physical output" OFF)
+option(M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE
+  "Enable Dynamic FACE VRES13 ACTIVE publication and physical output" OFF)
+option(M6_VRES13_WEB2
+  "Enable opt-in WEB2 console-UART bitmap transport and ACTIVE publication" OFF)
+option(M6_VRES13_WEB2_HEALTH_DIAG
+  "Enable corrected bounded WEB2 Health diagnostics" OFF)
+option(M6_VRES13_WEB3
+  "Enable opt-in WEB3 bounded general multiframe animation" OFF)
+option(M6_VRES13_WEB5_PERSISTENCE
+  "Enable WEB5 two-slot durable content restore for WEB3" OFF)
+option(M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE_HW1_DIAG
+  "Enable bounded 1 Hz Dynamic FACE HW1 diagnostic telemetry" OFF)
+if(M6_VRES13_PUB_H3C_P5_STATIC_ACTIVE AND
+   NOT M6_PRODUCT_RUNTIME STREQUAL "VRES13_PROD_B3")
+  message(FATAL_ERROR
+    "M6_VRES13_PUB_H3C_P5_STATIC_ACTIVE=ON is permitted only for VRES13_PROD_B3")
+endif()
+if(M6_VRES13_PUB_H3C_P5_STATIC_ACTIVE AND M6_VRES13_PUB_H3C_P4_STATE_ONLY)
+  message(FATAL_ERROR "P5 ACTIVE and P4 state-only modes are mutually exclusive")
+endif()
+if(M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE AND
+   NOT M6_PRODUCT_RUNTIME STREQUAL "VRES13_PROD_B3")
+  message(FATAL_ERROR
+    "M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE=ON is permitted only for VRES13_PROD_B3")
+endif()
+if(M6_VRES13_WEB2 AND NOT M6_PRODUCT_RUNTIME STREQUAL "VRES13_PROD_B3")
+  message(FATAL_ERROR "M6_VRES13_WEB2=ON is permitted only for VRES13_PROD_B3")
+endif()
+if(M6_VRES13_WEB3 AND NOT M6_PRODUCT_RUNTIME STREQUAL "VRES13_PROD_B3")
+  message(FATAL_ERROR "M6_VRES13_WEB3=ON is permitted only for VRES13_PROD_B3")
+endif()
+if(M6_VRES13_WEB5_PERSISTENCE AND NOT M6_VRES13_WEB3)
+  message(FATAL_ERROR "WEB5 persistence requires M6_VRES13_WEB3=ON")
+endif()
+if(M6_VRES13_WEB3 AND (M6_VRES13_WEB2 OR M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE OR
+   M6_VRES13_PUB_H3C_P5_STATIC_ACTIVE OR M6_VRES13_PUB_H3C_P4_STATE_ONLY))
+  message(FATAL_ERROR "WEB3 and other ACTIVE/UART owners are mutually exclusive")
+endif()
+if(M6_VRES13_WEB2_HEALTH_DIAG AND NOT M6_VRES13_WEB2)
+  message(FATAL_ERROR "M6_VRES13_WEB2_HEALTH_DIAG=ON requires M6_VRES13_WEB2=ON")
+endif()
+if(M6_VRES13_WEB2 AND (M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE OR
+   M6_VRES13_PUB_H3C_P5_STATIC_ACTIVE OR M6_VRES13_PUB_H3C_P4_STATE_ONLY))
+  message(FATAL_ERROR
+    "WEB2, Dynamic FACE, Static ACTIVE, and P4 state-only modes are mutually exclusive")
+endif()
+if(M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE_HW1_DIAG AND
+   NOT M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE)
+  message(FATAL_ERROR
+    "Dynamic FACE HW1 diagnostics require M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE=ON")
+endif()
+if(M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE AND
+   (M6_VRES13_PUB_H3C_P5_STATIC_ACTIVE OR M6_VRES13_PUB_H3C_P4_STATE_ONLY))
+  message(FATAL_ERROR
+    "P5 Dynamic FACE, P5 Static ACTIVE, and P4 state-only modes are mutually exclusive")
+endif()
+set(M6_VRES13_PUB_H3C_P5_STATIC_BITMAP "FRAME" CACHE STRING
+  "Fixed VRES13 P5 boot bitmap: FRAME, ASYM_SPARSE, or ROBOT_FACE")
+set_property(CACHE M6_VRES13_PUB_H3C_P5_STATIC_BITMAP PROPERTY STRINGS
+  FRAME ASYM_SPARSE ROBOT_FACE)
+if(NOT M6_VRES13_PUB_H3C_P5_STATIC_BITMAP STREQUAL "FRAME" AND
+   NOT M6_VRES13_PUB_H3C_P5_STATIC_BITMAP STREQUAL "ASYM_SPARSE" AND
+   NOT M6_VRES13_PUB_H3C_P5_STATIC_BITMAP STREQUAL "ROBOT_FACE")
+  message(FATAL_ERROR
+    "M6_VRES13_PUB_H3C_P5_STATIC_BITMAP=${M6_VRES13_PUB_H3C_P5_STATIC_BITMAP} is invalid; choose FRAME, ASYM_SPARSE, or ROBOT_FACE")
+endif()
+set(M6_VRES13_PUB_H3C_P5_GAIN "MID--" CACHE STRING
+  "Fixed VRES13 P5 boot gain variant: MID--, MID_HALF, MID---, or MID----")
+set_property(CACHE M6_VRES13_PUB_H3C_P5_GAIN PROPERTY STRINGS
+  "MID--" "MID_HALF" "MID---" "MID----")
+if(NOT M6_VRES13_PUB_H3C_P5_GAIN STREQUAL "MID--" AND
+   NOT M6_VRES13_PUB_H3C_P5_GAIN STREQUAL "MID_HALF" AND
+   NOT M6_VRES13_PUB_H3C_P5_GAIN STREQUAL "MID---" AND
+   NOT M6_VRES13_PUB_H3C_P5_GAIN STREQUAL "MID----")
+  message(FATAL_ERROR
+    "M6_VRES13_PUB_H3C_P5_GAIN=${M6_VRES13_PUB_H3C_P5_GAIN} is invalid; choose MID--, MID_HALF, MID---, or MID----")
+endif()
+if(M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE AND
+   (NOT M6_VRES13_PUB_H3C_P5_STATIC_BITMAP STREQUAL "FRAME" OR
+    NOT M6_VRES13_PUB_H3C_P5_GAIN STREQUAL "MID--"))
+  message(FATAL_ERROR
+    "P5 Dynamic FACE requires the canonical FRAME selector and MID-- gain")
+endif()
+if((M6_VRES13_PUB_H3C_P5_STATIC_BITMAP STREQUAL "ASYM_SPARSE" OR
+    M6_VRES13_PUB_H3C_P5_STATIC_BITMAP STREQUAL "ROBOT_FACE") AND
+   (NOT M6_PRODUCT_RUNTIME STREQUAL "VRES13_PROD_B3" OR
+    NOT M6_VRES13_PUB_H3C_P5_STATIC_ACTIVE))
+  message(FATAL_ERROR
+    "M6_VRES13_PUB_H3C_P5_STATIC_BITMAP=${M6_VRES13_PUB_H3C_P5_STATIC_BITMAP} is permitted only for VRES13_PROD_B3 with P5 STATIC ACTIVE enabled")
+endif()
+if(NOT M6_VRES13_PUB_H3C_P5_GAIN STREQUAL "MID--" AND
+   (NOT M6_PRODUCT_RUNTIME STREQUAL "VRES13_PROD_B3" OR
+    NOT M6_VRES13_PUB_H3C_P5_STATIC_ACTIVE))
+  message(FATAL_ERROR
+    "M6_VRES13_PUB_H3C_P5_GAIN=${M6_VRES13_PUB_H3C_P5_GAIN} is permitted only for VRES13_PROD_B3 with P5 STATIC ACTIVE enabled")
+endif()
+
+set(M5BMP6_PROFILE "DEBUG_CAPTURE" CACHE STRING
+  "M5-BMP6 runtime profile: DEBUG_CAPTURE or RELEASE")
+set_property(CACHE M5BMP6_PROFILE PROPERTY STRINGS DEBUG_CAPTURE RELEASE)
+if(NOT M5BMP6_PROFILE STREQUAL "DEBUG_CAPTURE" AND
+   NOT M5BMP6_PROFILE STREQUAL "RELEASE")
+  message(FATAL_ERROR
+    "M5BMP6_PROFILE=${M5BMP6_PROFILE} is invalid; allowed values are DEBUG_CAPTURE or RELEASE")
+endif()
+
+set(M5BMP2_SCALE_Q15 "768" CACHE STRING
+  "M5-BMP2 projected LED pitch in normalized Q15 units")
+if(NOT M5BMP2_SCALE_Q15 MATCHES "^[0-9]+$")
+  message(FATAL_ERROR
+    "M5BMP2_SCALE_Q15 must be an integer in the range 1..32767")
+endif()
+
+set(M6CGGAP_LED_OFFSET_Q15 "1408" CACHE STRING
+  "M6 CG-GAP physical LED offset in normalized Q15 units")
+
+set(M5BMP2_PATTERN "CENTER_X16" CACHE STRING
+  "M5-BMP2 hardware bitmap pattern: CENTER_X12, CENTER_X15, CENTER_X16, CENTER_X19, REPEATED, WIDE4, FRAME, X, VIS_FRAME8, VIS_FRAME9, VIS_FRAME16, BMP5_GLYPH_H, BMP5_HEART, BMP5_SMILE, BMP5_ARROW, BMP5_WAVE, or BMP5_DIAMOND")
+set_property(CACHE M5BMP2_PATTERN PROPERTY STRINGS
+  CENTER_X12 CENTER_X15 CENTER_X16 CENTER_X19 REPEATED WIDE4 FRAME X VIS_FRAME8 VIS_FRAME9 VIS_FRAME16
+  BMP5_GLYPH_H BMP5_HEART BMP5_SMILE BMP5_ARROW BMP5_WAVE BMP5_DIAMOND)
+if(NOT M5BMP2_PATTERN STREQUAL "CENTER_X12" AND
+   NOT M5BMP2_PATTERN STREQUAL "CENTER_X15" AND
+   NOT M5BMP2_PATTERN STREQUAL "CENTER_X16" AND
+   NOT M5BMP2_PATTERN STREQUAL "CENTER_X19" AND
+   NOT M5BMP2_PATTERN STREQUAL "REPEATED" AND
+   NOT M5BMP2_PATTERN STREQUAL "WIDE4" AND
+   NOT M5BMP2_PATTERN STREQUAL "FRAME" AND
+   NOT M5BMP2_PATTERN STREQUAL "X" AND
+   NOT M5BMP2_PATTERN STREQUAL "VIS_FRAME8" AND
+   NOT M5BMP2_PATTERN STREQUAL "VIS_FRAME9" AND
+   NOT M5BMP2_PATTERN STREQUAL "VIS_FRAME16" AND
+   NOT M5BMP2_PATTERN STREQUAL "BMP5_GLYPH_H" AND
+   NOT M5BMP2_PATTERN STREQUAL "BMP5_HEART" AND
+   NOT M5BMP2_PATTERN STREQUAL "BMP5_SMILE" AND
+   NOT M5BMP2_PATTERN STREQUAL "BMP5_ARROW" AND
+   NOT M5BMP2_PATTERN STREQUAL "BMP5_WAVE" AND
+   NOT M5BMP2_PATTERN STREQUAL "BMP5_DIAMOND")
+  message(FATAL_ERROR
+    "M5BMP2_PATTERN=${M5BMP2_PATTERN} is invalid; allowed values are CENTER_X12, CENTER_X15, CENTER_X16, CENTER_X19, REPEATED, WIDE4, FRAME, X, VIS_FRAME8, VIS_FRAME9, VIS_FRAME16, BMP5_GLYPH_H, BMP5_HEART, BMP5_SMILE, BMP5_ARROW, BMP5_WAVE, BMP5_DIAMOND")
+endif()
+if(M5BMP2_SCALE_Q15 LESS 1 OR M5BMP2_SCALE_Q15 GREATER 32767)
+  message(FATAL_ERROR
+    "M5BMP2_SCALE_Q15=${M5BMP2_SCALE_Q15} is outside the range 1..32767")
+endif()
+if(M6ANIM1_ASPECT_TEST AND NOT M5BMP6_PROFILE STREQUAL "RELEASE")
+  message(FATAL_ERROR
+    "M6ANIM1_ASPECT_TEST=ON requires M5BMP6_PROFILE=RELEASE")
+endif()
+if(M6CGGAP_DIAG)
+  if(NOT M5BMP6_PROFILE STREQUAL "RELEASE")
+    message(FATAL_ERROR "M6CGGAP_DIAG=ON requires M5BMP6_PROFILE=RELEASE")
+  endif()
+  if(NOT M5BMP2_PATTERN STREQUAL "BMP5_GLYPH_H")
+    message(FATAL_ERROR "M6CGGAP_DIAG=ON requires M5BMP2_PATTERN=BMP5_GLYPH_H")
+  endif()
+  if(NOT M5BMP2_SCALE_Q15 STREQUAL "1408")
+    message(FATAL_ERROR "M6CGGAP_DIAG=ON requires M5BMP2_SCALE_Q15=1408")
+  endif()
+  if(M6DYN0_TEST)
+    message(FATAL_ERROR "M6CGGAP_DIAG=ON requires M6DYN0_TEST=OFF")
+  endif()
+endif()
+if(M6CGGAP_OFFSET_CAL)
+  if(NOT M6CGGAP_LED_OFFSET_Q15 MATCHES "^[0-9]+$")
+    message(FATAL_ERROR
+      "M6CGGAP_LED_OFFSET_Q15 must be an integer in the range 1..32767")
+  endif()
+  if(M6CGGAP_LED_OFFSET_Q15 LESS 1 OR M6CGGAP_LED_OFFSET_Q15 GREATER 32767)
+    message(FATAL_ERROR
+      "M6CGGAP_LED_OFFSET_Q15=${M6CGGAP_LED_OFFSET_Q15} is outside the range 1..32767")
+  endif()
+  if(NOT M5BMP6_PROFILE STREQUAL "RELEASE")
+    message(FATAL_ERROR "M6CGGAP_OFFSET_CAL=ON requires M5BMP6_PROFILE=RELEASE")
+  endif()
+  if(NOT M5BMP2_PATTERN STREQUAL "BMP5_GLYPH_H")
+    message(FATAL_ERROR "M6CGGAP_OFFSET_CAL=ON requires M5BMP2_PATTERN=BMP5_GLYPH_H")
+  endif()
+  if(NOT M5BMP2_SCALE_Q15 STREQUAL "1408")
+    message(FATAL_ERROR "M6CGGAP_OFFSET_CAL=ON requires M5BMP2_SCALE_Q15=1408")
+  endif()
+  if(M6DYN0_TEST)
+    message(FATAL_ERROR "M6CGGAP_OFFSET_CAL=ON requires M6DYN0_TEST=OFF")
+  endif()
+  if(M6CGGAP_DIAG)
+    message(FATAL_ERROR "M6CGGAP_OFFSET_CAL=ON requires M6CGGAP_DIAG=OFF")
+  endif()
+endif()
+if(M6CGGAP_SHADOW)
+  if(NOT M5BMP6_PROFILE STREQUAL "RELEASE")
+    message(FATAL_ERROR "M6CGGAP_SHADOW=ON requires M5BMP6_PROFILE=RELEASE")
+  endif()
+  if(NOT M5BMP2_PATTERN STREQUAL "BMP5_GLYPH_H")
+    message(FATAL_ERROR "M6CGGAP_SHADOW=ON requires M5BMP2_PATTERN=BMP5_GLYPH_H")
+  endif()
+  if(NOT M5BMP2_SCALE_Q15 STREQUAL "1408")
+    message(FATAL_ERROR "M6CGGAP_SHADOW=ON requires M5BMP2_SCALE_Q15=1408")
+  endif()
+  if(M6DYN0_TEST OR M6CGGAP_DIAG OR M6CGGAP_OFFSET_CAL)
+    message(FATAL_ERROR
+      "M6CGGAP_SHADOW=ON is mutually exclusive with M6DYN0_TEST, M6CGGAP_DIAG, and M6CGGAP_OFFSET_CAL")
+  endif()
+endif()
+if(M6CGGAP_RT_CONTROL_REPORT)
+  if(NOT M5BMP6_PROFILE STREQUAL "RELEASE")
+    message(FATAL_ERROR
+      "M6CGGAP_RT_CONTROL_REPORT=ON requires M5BMP6_PROFILE=RELEASE")
+  endif()
+  if(NOT M5BMP2_PATTERN STREQUAL "BMP5_GLYPH_H")
+    message(FATAL_ERROR
+      "M6CGGAP_RT_CONTROL_REPORT=ON requires M5BMP2_PATTERN=BMP5_GLYPH_H")
+  endif()
+  if(NOT M5BMP2_SCALE_Q15 STREQUAL "1408")
+    message(FATAL_ERROR
+      "M6CGGAP_RT_CONTROL_REPORT=ON requires M5BMP2_SCALE_Q15=1408")
+  endif()
+  if(NOT M6CGGAP_OFFSET_CAL OR NOT M6CGGAP_LED_OFFSET_Q15 STREQUAL "2816")
+    message(FATAL_ERROR
+      "M6CGGAP_RT_CONTROL_REPORT=ON requires M6CGGAP_OFFSET_CAL=ON and M6CGGAP_LED_OFFSET_Q15=2816")
+  endif()
+  if(M6CGGAP_SHADOW OR M6CGGAP_DIAG OR M6DYN0_TEST)
+    message(FATAL_ERROR
+      "M6CGGAP_RT_CONTROL_REPORT=ON requires M6CGGAP_SHADOW=OFF, M6CGGAP_DIAG=OFF, and M6DYN0_TEST=OFF")
+  endif()
+endif()
+if(M6CGGAP_RT_QUIET_CHECKPOINTS)
+  if(NOT M5BMP6_PROFILE STREQUAL "RELEASE" OR
+     NOT M5BMP2_PATTERN STREQUAL "BMP5_GLYPH_H" OR
+     NOT M5BMP2_SCALE_Q15 STREQUAL "1408")
+    message(FATAL_ERROR
+      "M6CGGAP_RT_QUIET_CHECKPOINTS=ON requires RELEASE, BMP5_GLYPH_H, and M5BMP2_SCALE_Q15=1408")
+  endif()
+  if(M6CGGAP_SHADOW)
+    if(M6CGGAP_RT_CONTROL_REPORT OR M6CGGAP_OFFSET_CAL)
+      message(FATAL_ERROR
+        "M6CGGAP_RT_QUIET_CHECKPOINTS shadow configuration requires RT control reporting and offset calibration OFF")
+    endif()
+  elseif(M6CGGAP_RT_CONTROL_REPORT)
+    if(NOT M6CGGAP_OFFSET_CAL OR NOT M6CGGAP_LED_OFFSET_Q15 STREQUAL "2816")
+      message(FATAL_ERROR
+        "M6CGGAP_RT_QUIET_CHECKPOINTS control configuration requires offset calibration ON at 2816")
+    endif()
+  else()
+    message(FATAL_ERROR
+      "M6CGGAP_RT_QUIET_CHECKPOINTS=ON permits only M6CGGAP_SHADOW=ON or M6CGGAP_RT_CONTROL_REPORT=ON")
+  endif()
+  if(M6CGGAP_DIAG OR M6DYN0_TEST)
+    message(FATAL_ERROR
+      "M6CGGAP_RT_QUIET_CHECKPOINTS=ON requires M6CGGAP_DIAG=OFF and M6DYN0_TEST=OFF")
+  endif()
+endif()
+if(M5BMP6_PROFILE STREQUAL "RELEASE")
+  if(M6ANIM1_ASPECT_TEST)
+    if(NOT M5BMP2_SCALE_Q15 STREQUAL "1280" AND
+       NOT M5BMP2_SCALE_Q15 STREQUAL "1408" AND
+       NOT M5BMP2_SCALE_Q15 STREQUAL "1536")
+      message(FATAL_ERROR
+        "M6ANIM1_ASPECT_TEST=ON requires RELEASE M5BMP2_SCALE_Q15 to be one of 1280, 1408, 1536 (got ${M5BMP2_SCALE_Q15})")
+    endif()
+  elseif(NOT M6CGGAP_DIAG AND NOT M6CGGAP_OFFSET_CAL AND NOT M6CGGAP_SHADOW AND
+         NOT M6CGGAP_RT_CONTROL_REPORT AND
+         NOT M5BMP2_SCALE_Q15 STREQUAL "1280")
+    message(FATAL_ERROR
+      "M5BMP6_PROFILE=RELEASE requires M5BMP2_SCALE_Q15=1280 (got ${M5BMP2_SCALE_Q15})")
+  endif()
+endif()
+if(M6DYN0_TEST AND NOT M5BMP6_PROFILE STREQUAL "RELEASE")
+  message(FATAL_ERROR
+    "M6DYN0_TEST=ON requires M5BMP6_PROFILE=RELEASE")
+endif()
+if(M5BMP6_PROFILE STREQUAL "RELEASE" AND
+   NOT M5BMP2_PATTERN STREQUAL "BMP5_GLYPH_H")
+  message(FATAL_ERROR
+    "M5BMP6_PROFILE=RELEASE requires the fixed default M5BMP2_PATTERN=BMP5_GLYPH_H (got ${M5BMP2_PATTERN})")
+endif()
+if((M5BMP2_PATTERN STREQUAL "VIS_FRAME8" OR
+    M5BMP2_PATTERN STREQUAL "VIS_FRAME16") AND
+   NOT M5BMP2_SCALE_Q15 STREQUAL "1024")
+  message(FATAL_ERROR
+    "${M5BMP2_PATTERN} requires M5BMP2_SCALE_Q15=1024 (got ${M5BMP2_SCALE_Q15})")
+endif()
+if(M5BMP2_PATTERN STREQUAL "VIS_FRAME9" AND
+   NOT M5BMP2_SCALE_Q15 STREQUAL "1024" AND
+   NOT M5BMP2_SCALE_Q15 STREQUAL "1280" AND
+   NOT M5BMP2_SCALE_Q15 STREQUAL "1408" AND
+   NOT M5BMP2_SCALE_Q15 STREQUAL "1536")
+  message(FATAL_ERROR
+    "VIS_FRAME9 requires M5BMP2_SCALE_Q15 to be one of 1024, 1280, 1408, 1536 (got ${M5BMP2_SCALE_Q15})")
+endif()
+if((M5BMP2_PATTERN STREQUAL "BMP5_GLYPH_H" OR
+    M5BMP2_PATTERN STREQUAL "BMP5_HEART" OR
+    M5BMP2_PATTERN STREQUAL "BMP5_SMILE" OR
+    M5BMP2_PATTERN STREQUAL "BMP5_ARROW" OR
+    M5BMP2_PATTERN STREQUAL "BMP5_WAVE" OR
+    M5BMP2_PATTERN STREQUAL "BMP5_DIAMOND") AND
+   NOT M5BMP2_SCALE_Q15 STREQUAL "1280" AND
+   NOT ((M6ANIM1_ASPECT_TEST OR M6CGGAP_DIAG OR M6CGGAP_OFFSET_CAL OR M6CGGAP_SHADOW OR
+         M6CGGAP_RT_CONTROL_REPORT) AND
+        M5BMP6_PROFILE STREQUAL "RELEASE" AND
+        (M5BMP2_SCALE_Q15 STREQUAL "1408" OR
+         M5BMP2_SCALE_Q15 STREQUAL "1536")))
+  message(FATAL_ERROR
+    "${M5BMP2_PATTERN} requires M5BMP2_SCALE_Q15=1280 unless an enabled RELEASE diagnostic/aspect option permits q1408/q1536 (got ${M5BMP2_SCALE_Q15})")
+endif()
+
+if(M6_PRODUCT_RUNTIME STREQUAL "LEGACY9")
+  target_sources(app PRIVATE
+    src/main.c
+    src/bitmap_renderer.c
+    src/bitmap_patterns.c
+  )
+else()
+  target_sources(app PRIVATE
+    src/vres13_boot_main.c
+    src/vres13_console_tx.c
+    src/vres13_instance_provider.c
+    src/vres13_zephyr_rng64.c
+    src/vres13_zephyr_sensor_adapter.c
+    src/vres13_motion_estimator.c
+    src/vres13_zephyr_display_owner.c
+    src/vres13_zephyr_blank_owner.c
+    src/vres13_bitmap.c
+    src/vres13_ownership.c
+    src/vres13_runtime_compiler.c
+    src/vres13_qualified_event_boundary.c
+    src/vres13_display_output_protocol.c
+    src/vres13_publication_state.c
+  )
+  if(M6_VRES13_PUB_H3C_P5_STATIC_ACTIVE)
+    target_sources(app PRIVATE
+      src/vres13_active_scheduler.c
+      src/vres13_zephyr_active_owner.c)
+    target_compile_definitions(app PRIVATE
+      M6_VRES13_PUB_H3C_P5_STATIC_ACTIVE=1)
+    if(M6_VRES13_PUB_H3C_P5_STATIC_BITMAP STREQUAL "ASYM_SPARSE")
+      target_compile_definitions(app PRIVATE
+        VRES13_BOOT_BITMAP_ASYM_SPARSE=1)
+    elseif(M6_VRES13_PUB_H3C_P5_STATIC_BITMAP STREQUAL "ROBOT_FACE")
+      target_compile_definitions(app PRIVATE
+        VRES13_BOOT_BITMAP_ROBOT_FACE=1)
+    endif()
+    if(M6_VRES13_PUB_H3C_P5_GAIN STREQUAL "MID_HALF")
+      target_compile_definitions(app PRIVATE VRES13_BOOT_GAIN_Q30=31212476)
+    elseif(M6_VRES13_PUB_H3C_P5_GAIN STREQUAL "MID---")
+      target_compile_definitions(app PRIVATE VRES13_BOOT_GAIN_Q30=24009596)
+    elseif(M6_VRES13_PUB_H3C_P5_GAIN STREQUAL "MID----")
+      target_compile_definitions(app PRIVATE VRES13_BOOT_GAIN_Q30=19207676)
+    endif()
+  endif()
+  if(M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE)
+    target_sources(app PRIVATE
+      src/vres13_dynamic_face_controller.c
+      src/vres13_dynamic_face_owner_logic.c
+      src/vres13_zephyr_dynamic_face_owner.c
+      src/vres13_active_scheduler.c
+      src/vres13_zephyr_active_owner.c)
+    target_compile_definitions(app PRIVATE
+      M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE=1)
+    if(M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE_HW1_DIAG)
+      target_compile_definitions(app PRIVATE
+        M6_VRES13_PUB_H3C_P5_DYNAMIC_FACE_HW1_DIAG=1)
+    endif()
+  endif()
+  if(M6_VRES13_WEB2)
+    target_sources(app PRIVATE
+      src/vres13_zephyr_liveness.c
+      src/vres13_web2_protocol.c
+      src/vres13_web2_rx_ring.c
+      src/vres13_web2_diag_record.c
+      src/vres13_zephyr_web2_owner.c
+      src/vres13_active_scheduler.c
+      src/vres13_zephyr_active_owner.c)
+    target_compile_definitions(app PRIVATE M6_VRES13_WEB2=1)
+    if(M6_VRES13_WEB2_HEALTH_DIAG)
+      target_sources(app PRIVATE src/vres13_liveness_record.c)
+      target_compile_definitions(app PRIVATE M6_VRES13_WEB2_HEALTH_DIAG=1)
+    endif()
+    target_sources(app PRIVATE src/vres13_web2_publication_logic.c)
+  endif()
+  if(M6_VRES13_WEB3)
+    target_sources(app PRIVATE
+      src/vres13_web2_protocol.c src/vres13_web2_rx_ring.c
+      src/vres13_web3_protocol.c src/vres13_animation_controller.c
+      src/vres13_dynamic_face_owner_logic.c src/vres13_zephyr_web3_owner.c
+      src/vres13_active_scheduler.c src/vres13_zephyr_active_owner.c)
+    target_compile_definitions(app PRIVATE M6_VRES13_WEB3=1)
+    if(M6_VRES13_WEB5_PERSISTENCE)
+      target_sources(app PRIVATE src/vres13_content_store.c
+        src/vres13_zephyr_content_store.c)
+      target_compile_definitions(app PRIVATE M6_VRES13_WEB5_PERSISTENCE=1)
+    endif()
+  endif()
+  if(M6_VRES13_PUB_H3C_P4_STATE_ONLY)
+    target_compile_definitions(app PRIVATE
+      M6_VRES13_PUB_H3C_P4_STATE_ONLY=1)
+  endif()
+endif()
+target_compile_definitions(app PRIVATE M5BMP2_SCALE_Q15=${M5BMP2_SCALE_Q15})
+if(M5BMP6_PROFILE STREQUAL "RELEASE")
+  target_compile_definitions(app PRIVATE M5BMP6_PROFILE_RELEASE=1)
+  if(M6CGGAP_DIAG)
+    target_compile_definitions(app PRIVATE M6CGGAP_DIAG=1)
+  endif()
+  if(M6CGGAP_OFFSET_CAL)
+    target_compile_definitions(app PRIVATE
+      M6CGGAP_OFFSET_CAL=1
+      M6CGGAP_LED_OFFSET_Q15=${M6CGGAP_LED_OFFSET_Q15})
+  endif()
+  if(M6CGGAP_SHADOW)
+    target_compile_definitions(app PRIVATE M6CGGAP_SHADOW=1)
+  endif()
+  if(M6CGGAP_RT_CONTROL_REPORT)
+    target_compile_definitions(app PRIVATE M6CGGAP_RT_CONTROL_REPORT=1)
+  endif()
+  if(M6CGGAP_RT_QUIET_CHECKPOINTS)
+    target_compile_definitions(app PRIVATE M6CGGAP_RT_QUIET_CHECKPOINTS=1)
+  endif()
+  if(M6DYN0_TEST)
+    target_compile_definitions(app PRIVATE M6DYN0_TEST=1)
+  endif()
+else()
+  target_compile_definitions(app PRIVATE M5BMP6_PROFILE_DEBUG_CAPTURE=1)
+endif()
+if(M5BMP2_PATTERN STREQUAL "CENTER_X12")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_CENTER_X12=1)
+elseif(M5BMP2_PATTERN STREQUAL "CENTER_X15")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_CENTER_X15=1)
+elseif(M5BMP2_PATTERN STREQUAL "CENTER_X16")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_CENTER_X16=1)
+elseif(M5BMP2_PATTERN STREQUAL "CENTER_X19")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_CENTER_X19=1)
+elseif(M5BMP2_PATTERN STREQUAL "REPEATED")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_REPEATED=1)
+elseif(M5BMP2_PATTERN STREQUAL "WIDE4")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_WIDE4=1)
+elseif(M5BMP2_PATTERN STREQUAL "FRAME")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_FRAME=1)
+elseif(M5BMP2_PATTERN STREQUAL "X")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_X=1)
+elseif(M5BMP2_PATTERN STREQUAL "VIS_FRAME8")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_VIS_FRAME8=1)
+elseif(M5BMP2_PATTERN STREQUAL "VIS_FRAME9")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_VIS_FRAME9=1)
+elseif(M5BMP2_PATTERN STREQUAL "BMP5_GLYPH_H")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_BMP5_GLYPH_H=1)
+elseif(M5BMP2_PATTERN STREQUAL "BMP5_HEART")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_BMP5_HEART=1)
+elseif(M5BMP2_PATTERN STREQUAL "BMP5_SMILE")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_BMP5_SMILE=1)
+elseif(M5BMP2_PATTERN STREQUAL "BMP5_ARROW")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_BMP5_ARROW=1)
+elseif(M5BMP2_PATTERN STREQUAL "BMP5_WAVE")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_BMP5_WAVE=1)
+elseif(M5BMP2_PATTERN STREQUAL "BMP5_DIAMOND")
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_BMP5_DIAMOND=1)
+else()
+  target_compile_definitions(app PRIVATE M5BMP2_PATTERN_VIS_FRAME16=1)
+endif()

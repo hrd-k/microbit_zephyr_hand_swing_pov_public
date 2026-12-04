@@ -1,0 +1,15 @@
+manifest:
+  version: 0.12
+
+  self:
+    path: .
+
+  remotes:
+    - name: nrf
+      url-base: https://github.com/nrfconnect
+
+  projects:
+    - name: sdk-nrf
+      remote: nrf
+      revision: v2.6.1
+      import: true

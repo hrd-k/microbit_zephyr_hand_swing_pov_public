@@ -1,0 +1,52 @@
+Applicable source attribution
+
+The locally compiled source file
+`/workspaces/modules/hal/st/sensor/stmemsc/lis2mdl_STdC/driver/lis2mdl_reg.c`
+contains this notice:
+
+Copyright (c) 2021 STMicroelectronics.
+All rights reserved.
+
+This software component is licensed by ST under BSD 3-Clause license, the
+"License"; You may not use this file except in compliance with the License.
+The source header points to:
+https://opensource.org/licenses/BSD-3-Clause
+
+Matching pinned-module license text
+
+The matching local pinned-module file is
+`/workspaces/modules/hal/st/sensor/stmemsc/LICENSE`. Its exact text follows:
+
+BSD 3-Clause License
+
+Copyright (c) 2019, STMicroelectronics
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Scope note: the source file's applicable copyright year is 2021. The matching
+module license text supplies the BSD conditions and disclaimer but carries a
+2019 ST copyright line. No other ST copyright year was inferred.
